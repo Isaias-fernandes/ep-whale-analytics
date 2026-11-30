@@ -15,7 +15,9 @@
   async function remote(){try{const r=await fetch(API,{method:"GET",cache:"no-store"});return r.ok?await r.json():null}catch{return null}}
   const DISMISSED_KEY="ep_live_operations_dismissed_v1"; let dismissed=[];
   try{dismissed=JSON.parse(localStorage.getItem(DISMISSED_KEY)||"[]");if(!Array.isArray(dismissed))dismissed=[]}catch{dismissed=[]}
-  async function syncRemote(){const j=await remote();if(!j?.rows)return;const hidden=new Set(dismissed);for(const r of j.rows){const market=r.market||"crypto",asset=r.asset,key=market+":"+asset;if(hidden.has(key)||ops.some(o=>o.asset===asset&&o.market===market))continue;ops.push({id:key+":shared",market,asset,dir:r.direction||"BUY",entry:+r.entry_price,lastPrice:+(r.last_price??r.entry_price),entryAt:new Date(r.entry_at).getTime(),entryMotors:+r.entry_motors||0,peakMotors:+r.peak_motors||0,entryScore:+r.entry_score||0,entryGate:+r.entry_gate||0,maxGate:+r.max_gate||0,lastMotors:+r.last_motors||0,lastTs:Date.now(),durations:r.durations||{},best:+r.best_pct||0,worst:+r.worst_pct||0,readOnlySeed:true})}save();rebuild();window.dispatchEvent(new CustomEvent("live-operations-changed"))}
+  const operationKey = (market, asset) => market + ":" + normalizeAsset(asset);
+  ops = ops.filter(o => !dismissed.includes(operationKey(o.market, o.asset)));
+  async function syncRemote(){const j=await remote();if(!j?.rows)return;const hidden=new Set(dismissed);for(const r of j.rows){const market=r.market||"crypto",asset=r.asset,key=operationKey(market,asset);if(hidden.has(key)||ops.some(o=>operationKey(o.market,o.asset)===key))continue;ops.push({id:key+":shared",market,asset,dir:r.direction||"BUY",entry:+r.entry_price,lastPrice:+(r.last_price??r.entry_price),entryAt:new Date(r.entry_at).getTime(),entryMotors:+r.entry_motors||0,peakMotors:+r.peak_motors||0,entryScore:+r.entry_score||0,entryGate:+r.entry_gate||0,maxGate:+r.max_gate||0,lastMotors:+r.last_motors||0,lastTs:Date.now(),durations:r.durations||{},best:+r.best_pct||0,worst:+r.worst_pct||0,readOnlySeed:true})}save();rebuild();window.dispatchEvent(new CustomEvent("live-operations-changed"))}
   const save = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify(ops));
@@ -110,7 +112,7 @@
       root.insertAdjacentHTML("beforeend", card(o));
       el = [...root.querySelectorAll("[data-op]")].find(n => n.dataset.op === o.id);
       let btn = el?.querySelector("[data-close]");
-      if (btn) btn.onclick = () => close(btn.dataset.close);
+      if (btn) btn.onclick = () => window.EPLiveOperations.close(btn.dataset.close);
     }
     root.dataset.sig = ops.map(z => `${z.id}:${z.asset}:${z.market}`).join("|");
     let count = $("#lopCount");
@@ -133,7 +135,7 @@
       : '<div class="ep24-empty">Nenhuma operação em acompanhamento. Use “ACOMPANHAR ATIVO” na Central de Interpretação.</div>';
     root
       .querySelectorAll("[data-close]")
-      .forEach((b) => (b.onclick = () => close(b.dataset.close)));
+      .forEach((b) => (b.onclick = () => window.EPLiveOperations.close(b.dataset.close)));
   }
   function refreshFields() {
     rebuild();
@@ -220,14 +222,14 @@
     }
     if (ops.filter(o => !o.readOnlySeed).length >= 10)
       return alert("Limite de 10 ativos em acompanhamento. Encerre um acompanhamento para adicionar outro.");
-    dismissed = dismissed.filter(key => key !== (m + ":" + a));
-    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); } catch {}
     let g = gate(m, x),
       p = price(x);
     if (!Number.isFinite(p))
       return alert(
         "Cotação atual indisponível. Aguarde a atualização do preço.",
       );
+    dismissed = dismissed.filter(key => key !== operationKey(m, a));
+    try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); } catch {}
     let now = Date.now();
     ops.push({
       id: `${m}:${a}:${now}`,
@@ -262,30 +264,15 @@
     let i = ops.findIndex((o) => o.id === id);
     if (i < 0) return;
     let o = ops[i];
-    // Evita que o endpoint compartilhado restaure o ativo já encerrado neste aparelho,
-    // inclusive quando a sincronização privada estiver indisponível.
-    const dismissedKey = o.market + ":" + o.asset;
+    const dismissedKey = operationKey(o.market, o.asset);
     dismissed = Array.from(new Set([...dismissed, dismissedKey]));
     try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); } catch {}
-    // Resposta visual imediata: retira o cartão antes de qualquer cálculo auxiliar.
-    let cardEl = [...document.querySelectorAll("[data-op]")].find((node) => node.dataset.op === id);
-    if (cardEl) cardEl.remove();
     ops.splice(i, 1);
-    let count = $("#lopCount");
-    if (count) count.textContent = `${ops.length}/10 aberta${ops.length === 1 ? "" : "s"}`;
-    let root = $("#liveOperations");
-    if (root) {
-      root.dataset.sig = ops.map((z) => `${z.id}:${z.asset}:${z.market}`).join("|");
-      if (!ops.length) root.innerHTML = '<div class="ep24-empty">Nenhuma operação em acompanhamento. Selecione um ativo acima para iniciar.</div>';
-    }
+    const closedAt = Date.now();
+    hist.push({ ...o, exit: o.lastPrice, exitAt: closedAt, result: pnl(o, o.lastPrice) });
+    save();
+    rebuild();
     window.dispatchEvent(new CustomEvent("live-operations-changed"));
-    // Arquivamento/cálculo após a interface responder.
-    setTimeout(() => {
-      let x = data(o.market, o.asset), p = price(x);
-      if (!Number.isFinite(p)) p = o.lastPrice;
-      hist.push({ ...o, exit: p, exitAt: Date.now(), result: pnl(o, p) });
-      save();
-    }, 0);
   }
   let tickCursor = 0;
   function tick() {
