@@ -6,6 +6,7 @@
   let token = "";
   let busy = false;
   let wrapped = false;
+  let syncRequested = false;
   let timer = 0;
 
   function validToken(value) { return /^[A-Za-z0-9_-]{43}$/.test(String(value || "")); }
@@ -149,7 +150,7 @@
     for (const o of currentOperations()) {
       const row = serialize(o, "OPEN");
       const old = byAsset.get(row.asset);
-      if (!old || asMillis(row.entryAt) >= asMillis(old.entryAt)) byAsset.set(row.asset, row);
+      if (!old || asMillis(row.entryAt) > asMillis(old.entryAt)) byAsset.set(row.asset, row);
     }
     return [...byAsset.values()];
   }
@@ -196,7 +197,11 @@
     }
   }
   async function sync() {
-    if (busy || !validToken(token)) return;
+    if (!validToken(token)) return;
+    if (busy) {
+      syncRequested = true;
+      return;
+    }
     busy = true;
     try {
       const read = await request("GET");
@@ -210,11 +215,23 @@
         const result = await write.json().catch(() => ({}));
         throw new Error(result.error || ("POST " + write.status));
       }
-      saveClosed([]);
+      const sent = new Map(payload.map(row => [row.asset, row]));
+      saveClosed(loadClosed().filter(row => {
+        const acknowledged = sent.get(row.asset);
+        return !acknowledged || (acknowledged.status === "CLOSED"
+          ? acknowledged.closedAt !== row.closedAt || acknowledged.entryAt !== row.entryAt
+          : asMillis(acknowledged.entryAt) <= asMillis(row.entryAt));
+      }));
       setStatus(`Sincronizado • ${currentOperations().length}/10 ativos • atualizado ${new Date().toLocaleTimeString("pt-BR")}.`);
     } catch (err) {
       if (String(err?.message || err).includes("402")) setStatus("Sincronização entre aparelhos pausada: o Supabase está bloqueado por limite de uso. A lista local continua salva; a sincronização volta quando o projeto EP for reativado.", true); else setStatus("Sem conexão com a sincronização. A lista local continua salva e tentarei novamente.", true);
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      if (syncRequested) {
+        syncRequested = false;
+        setTimeout(sync, 0);
+      }
+    }
   }
   function wrapOperations() {
     const api = window.EPLiveOperations;
@@ -242,6 +259,7 @@
   }
   function init() {
     setupPanel();
+    if (wrapped) return;
     if (!wrapOperations()) {
       timer = setTimeout(init, 150);
       return;
