@@ -16,7 +16,8 @@
   const DISMISSED_KEY="ep_live_operations_dismissed_v1"; let dismissed=[];
   try{dismissed=JSON.parse(localStorage.getItem(DISMISSED_KEY)||"[]");if(!Array.isArray(dismissed))dismissed=[]}catch{dismissed=[]}
   const operationKey = (market, asset) => market + ":" + normalizeAsset(asset);
-  ops = ops.filter(o => !dismissed.includes(operationKey(o.market, o.asset)));
+  const isDismissed = (market, asset) => dismissed.includes(operationKey(market, asset));
+  ops = ops.filter(o => !isDismissed(o.market, o.asset));
   async function syncRemote(){const j=await remote();if(!j?.rows)return;const hidden=new Set(dismissed);for(const r of j.rows){const market=r.market||"crypto",asset=r.asset,key=operationKey(market,asset);if(hidden.has(key)||ops.some(o=>operationKey(o.market,o.asset)===key))continue;ops.push({id:key+":shared",market,asset,dir:r.direction||"BUY",entry:+r.entry_price,lastPrice:+(r.last_price??r.entry_price),entryAt:new Date(r.entry_at).getTime(),entryMotors:+r.entry_motors||0,peakMotors:+r.peak_motors||0,entryScore:+r.entry_score||0,entryGate:+r.entry_gate||0,maxGate:+r.max_gate||0,lastMotors:+r.last_motors||0,lastTs:Date.now(),durations:r.durations||{},best:+r.best_pct||0,worst:+r.worst_pct||0,readOnlySeed:true})}save();rebuild();window.dispatchEvent(new CustomEvent("live-operations-changed"))}
   const save = () => {
     try {
@@ -317,6 +318,7 @@
     add,
     close,
     operationKey,
+    isDismissed,
     get: () => ops,
     history: () => hist,
     render: refreshFields,

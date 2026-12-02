@@ -160,15 +160,10 @@
     if (!Array.isArray(ops)) return;
     let changed = false;
     const queued = loadClosed();
-    let locallyDismissed = new Set();
-    try {
-      const values = JSON.parse(localStorage.getItem("ep_live_operations_dismissed_v1") || "[]");
-      if (Array.isArray(values)) locallyDismissed = new Set(values);
-    } catch {}
     for (const r of rows) {
       if (!r?.asset || r.market !== "crypto") continue;
       const key = api.operationKey(r.market, r.asset);
-      if (locallyDismissed.has(key)) continue;
+      if (api.isDismissed(r.market, r.asset)) continue;
       const ix = ops.findIndex(o => api.operationKey(o.market, o.asset) === key);
       if (r.status === "CLOSED") {
         const closedAt = asMillis(r.closed_at || r.updated_at);

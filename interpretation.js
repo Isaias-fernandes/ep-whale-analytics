@@ -123,12 +123,8 @@
     const e=z.e,name=String(z.key).replace("USDT","/USDT");
     return `<div class="decision-card watch"><div class="central-auto-head"><b>${name}</b><span>🧪 MOTOR 6 EXPERIMENTAL</span></div><div class="tier-badge watch">INÍCIO DE PERNADA • ${e.patternStatus||"OBSERVAÇÃO"}</div><div class="decision-main">🔎 ${e.phase}</div><div class="decision-score"><b>Score ${e.score}/100</b> • RSI ${fmt(e.rsi)} • ${e.pattern||"estrutura em formação"}</div><div class="compact-info"><div><b>Prioridade:</b> ${e.patternPriority??"—"} • <b>Estado:</b> ${e.patternReason||"aguardando padrão"}</div><div><b>Padrões:</b> ${e.patterns.length?e.patterns.join(" • "):"aguardando padrão prioritário"}</div><div><b>Volume:</b> ${fmt(e.patternVolumeRatio,2)}x • <b>OBV:</b> ${e.patternObvConfirmed?"confirmado":"aguardando"} • <b>PRE-LEG:</b> ${e.preLegScore||0}/100 • <b>Futuros:</b> ${e.futuresScore??"dados pendentes"}</div><div><b>Função:</b> antecipar acumulação/pressão antes da confirmação tardia dos 5 motores.</div></div><div class="action-box watch compact-action"><span>STATUS EXPERIMENTAL</span><b>ACOMPANHAR FORMAÇÃO — NÃO ALTERA O SINAL OFICIAL</b></div><div class="lop-actions"><button type="button" class="lop-btn" data-m6-track="1" data-asset="${z.key}">📡 MONITORAR SINAL MOTOR 6</button><span class="sub" data-m6-status="${z.key}"></span></div></div>`;
   }
-  const motor6Immediate = new Map();
   function motor6Rows() {
-    let stored=[], live=[]; try{stored=JSON.parse(localStorage.getItem('ep_motor6_watch_v1')||'[]')}catch{}
-    try{live=window.EPMotor6Watch?.get?.()||[]}catch{}
-    const all=[...(Array.isArray(stored)?stored:[]),...(Array.isArray(live)?live:[]),...motor6Immediate.values()], out=new Map();
-    all.forEach(o=>{if(o?.id||o?.asset)out.set(o.id||o.asset,o)}); return [...out.values()];
+    return window.EPMotor6Watch?.get?.() || [];
   }
   function motor6WatchPanel() {
     let rows=motor6Rows();
@@ -149,7 +145,7 @@
       const id=b.dataset.m6Close, card=b.closest('.m6-watch-card');
       if(card){card.style.opacity='.45';b.disabled=true;b.textContent='ENCERRANDO…'}
       const ok=window.EPMotor6Watch?.close?.(id,'MANUAL');
-      if(ok!==false){motor6Immediate.delete(id);renderMotor6Watch()}
+      if(ok===true){renderMotor6Watch()}
       else {if(card)card.style.opacity='1';b.disabled=false;b.textContent='ENCERRAR MONITORAMENTO'}
     });
   }
@@ -262,25 +258,13 @@
   function bindTrack(el) {
     el.querySelectorAll("[data-m6-track]").forEach(b => b.onclick = () => {
       const status = el.querySelector('[data-m6-status="'+b.dataset.asset+'"]');
-      let monitor = window.EPMotor6Watch;
+      const monitor = window.EPMotor6Watch;
       if (!monitor?.add) {
-        // Fallback embutido: o botão nunca depende do arquivo externo para iniciar o registro.
-        const KEY='ep_motor6_watch_v1', norm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-        let rows=[]; try{rows=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(rows))rows=[]}catch{rows=[]}
-        monitor={add:(sym)=>{
-          const n=norm(sym),map=window.CryptoApp?.getData?.(); let x=map?.get?.(sym)||map?.get?.(n);
-          if(!x&&map?.entries) for(const [k,v] of map.entries()) if(norm(k)===n||norm(v?.sym)===n){x=v;break}
-          const e=window.EPEarlyLegMotorV1?.calc?.(x),p=+(x?.livePrice??x?.price??x?.regularMarketPrice??x?.candles?.at?.(-1)?.c);
-          if(!x||!e||!Number.isFinite(p)||p<=0){if(status)status.textContent=' Dados do ativo ainda não disponíveis.';return null}
-          let o=rows.find(z=>norm(z.asset)===n);if(o)return o;
-          const now=Date.now();o={id:'m6:'+n+':'+now,asset:n,entryAt:now,entryPrice:p,lastPrice:p,entryScore:e.score,entryPhase:e.phase,entryPattern:e.pattern,entryRsi:e.rsi,entryPreLeg:e.preLegScore,entryFutures:e.futuresScore,best:0,worst:0,targets:{},lastScore:e.score,lastPhase:e.phase};
-          rows.push(o);try{localStorage.setItem(KEY,JSON.stringify(rows))}catch{};return o;
-        }};
-        window.EPMotor6Watch=monitor;
+        if (status) status.textContent = ' Monitoramento indisponível. Recarregue o painel.';
+        return;
       }
       const before=(monitor.get?.()||[]).find(x=>String(x.asset||'').replace(/[^A-Z0-9]/gi,'').toUpperCase()===String(b.dataset.asset||'').replace(/[^A-Z0-9]/gi,'').toUpperCase());const o = monitor.add(b.dataset.asset,{watchOnly:true,source:'manual-observation'});
       if (o) {
-        motor6Immediate.set(o.id||o.asset,o);
         b.textContent='✅ SINAL EM MONITORAMENTO';
         b.disabled=true;
         if(status) status.textContent=before?' Ativo já estava em monitoramento.':' Registro iniciado e sincronizado.'; renderMotor6Watch(); document.getElementById('motor6WatchSection')?.scrollIntoView({behavior:'smooth',block:'center'});
