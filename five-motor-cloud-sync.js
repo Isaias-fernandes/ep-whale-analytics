@@ -155,7 +155,8 @@
     return [...byAsset.values()];
   }
   function merge(rows) {
-    const ops = window.EPLiveOperations?.get?.();
+    const api = window.EPLiveOperations;
+    const ops = api?.get?.();
     if (!Array.isArray(ops)) return;
     let changed = false;
     const queued = loadClosed();
@@ -166,10 +167,9 @@
     } catch {}
     for (const r of rows) {
       if (!r?.asset || r.market !== "crypto") continue;
-      const normalizedAsset = String(r.asset).toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const canonicalAsset = normalizedAsset.endsWith("USDT") ? normalizedAsset : normalizedAsset + "USDT";
-      if (locallyDismissed.has("crypto:" + canonicalAsset)) continue;
-      const ix = ops.findIndex(o => o.market === "crypto" && o.asset === r.asset);
+      const key = api.operationKey(r.market, r.asset);
+      if (locallyDismissed.has(key)) continue;
+      const ix = ops.findIndex(o => api.operationKey(o.market, o.asset) === key);
       if (r.status === "CLOSED") {
         const closedAt = asMillis(r.closed_at || r.updated_at);
         if (ix >= 0 && !ops[ix].readOnlySeed && closedAt >= (+ops[ix].entryAt || 0)) {
@@ -179,7 +179,7 @@
         continue;
       }
       if (r.status !== "OPEN") continue;
-      const pendingClose = queued.find(x => x.asset === r.asset);
+      const pendingClose = queued.find(x => api.operationKey(r.market, x.asset) === key);
       // O fechamento local prevalece sobre atualizações posteriores da mesma entrada remota.
       if (pendingClose && asMillis(pendingClose.closedAt) >= asMillis(r.entry_at)) continue;
       const remote = rowToOperation(r);
@@ -193,7 +193,8 @@
     }
     if (changed) {
       try { localStorage.setItem(OPS_KEY, JSON.stringify(ops)); } catch {}
-      window.EPLiveOperations.render?.();
+      api.render?.();
+      window.dispatchEvent(new CustomEvent("live-operations-changed"));
     }
   }
   async function sync() {
@@ -245,7 +246,11 @@
     };
     const originalClose = api.close.bind(api);
     api.close = id => {
-      const row = api.get().find(o => o.id === id && !o.readOnlySeed);
+      const operations = api.get();
+      const target = operations.find(o => o.id === id);
+      if (!target) return;
+      const key = api.operationKey(target.market, target.asset);
+      const row = operations.find(o => !o.readOnlySeed && api.operationKey(o.market, o.asset) === key);
       if (row) {
         const closed = serialize({ ...row, closedAt: Date.now(), exitPrice: row.lastPrice, result: row.currentPnl || 0 }, "CLOSED");
         const queue = loadClosed().filter(x => x.asset !== closed.asset);

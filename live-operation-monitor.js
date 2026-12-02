@@ -267,12 +267,12 @@
     const dismissedKey = operationKey(o.market, o.asset);
     dismissed = Array.from(new Set([...dismissed, dismissedKey]));
     try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); } catch {}
-    ops.splice(i, 1);
+    ops = ops.filter(row => operationKey(row.market, row.asset) !== dismissedKey);
     const closedAt = Date.now();
     hist.push({ ...o, exit: o.lastPrice, exitAt: closedAt, result: pnl(o, o.lastPrice) });
     save();
     rebuild();
-    window.dispatchEvent(new CustomEvent("live-operations-changed"));
+    window.dispatchEvent(new CustomEvent("live-operations-changed", { detail: { closed: o } }));
   }
   let tickCursor = 0;
   function tick() {
@@ -316,6 +316,7 @@
   window.EPLiveOperations = {
     add,
     close,
+    operationKey,
     get: () => ops,
     history: () => hist,
     render: refreshFields,
