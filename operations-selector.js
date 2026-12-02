@@ -6,23 +6,32 @@
  try { selected=localStorage.getItem(SELECTED_KEY)||""; } catch {}
  function mapFor(){return window.CryptoApp?.getData?.()}
  function fmt(n){return Number.isFinite(+n)?(+n).toLocaleString("pt-BR",{maximumFractionDigits:+n<10?6:2}):"—"}
- function active(m,a){return (window.EPLiveOperations?.get?.()||[]).some(o=>o.market===m&&o.asset===a)}
+ function findOperation(m,a){
+   const api=window.EPLiveOperations;
+   return api?.get().find(o=>api.operationKey(o.market,o.asset)===api.operationKey(m,a));
+ }
+ function active(m,a){return Boolean(findOperation(m,a))}
  function options(m){
    let map=mapFor(m); if(!map?.entries)return "";
    return [...map.keys()].map(key=>`<option value="${key}">${String(key).replace("USDT","/USDT")}${active(m,key)?" — ACOMPANHANDO":""}</option>`).join("");
  }
  function preview(){
-   let m=MARKET,a=$("#lopAsset")?.value,el=$("#lopPreview"); if(!el||!a)return;
+   let m=MARKET,a=$("#lopAsset")?.value,el=$("#lopPreview"); if(!el)return;
+   if(!a){el.textContent="Selecione um ativo.";return;}
    let x=mapFor(m)?.get?.(a),d=x?window.EPDecision?.calc?.(x,m):null;
    let p=+(x?.livePrice??x?.price??x?.regularMarketPrice??x?.close??x?.candles?.at?.(-1)?.c??0),mot=+d?.motorAgree||0,dir=d?.dir==="BUY"?"COMPRA":d?.dir==="SELL"?"VENDA":"NEUTRO";
    el.innerHTML=`<b>${String(a).replace("USDT","/USDT")}</b> • Preço <b>${fmt(p)}</b> • <b>${mot}/5 motores</b> • ${dir} ${active(m,a)?"• <b>📌 JÁ EM ACOMPANHAMENTO</b>":""}`;
  }
  function fill(force=false){
    let m=MARKET,s=$("#lopAsset"); if(!s)return;
-   if(s.matches(":focus")){preview();return;}
-   let old=selected||s.value,html=options(m); if(force||s.dataset.market!==m||!s.options.length){s.innerHTML=html;s.dataset.market=m}
-   if([...s.options].some(o=>o.value===old))s.value=old;
-   else if(s.value)selected=s.value;
+   if(!force&&s.matches(":focus")){preview();return;}
+   const html=options(m);
+   if(force||s.dataset.market!==m||s.dataset.options!==html){
+     s.innerHTML='<option value="" disabled>Selecione um ativo</option>'+html;
+     s.dataset.market=m;
+     s.dataset.options=html;
+   }
+   s.value=[...s.options].some(o=>o.value===selected)?selected:"";
    preview();
  }
  function ensure(){
@@ -34,13 +43,13 @@
  function startTracking(m,a){
    if(!a)return null;
    const name=String(a).replace("USDT","/USDT"),status=$("#lopActionStatus");
-   let o=(window.EPLiveOperations?.get?.()||[]).find(z=>z.market===m&&z.asset===a);
+   let o=findOperation(m,a);
    if(o){
      if(status)status.textContent=`✓ ${name} já está em acompanhamento.`;
    }else{
      if(status)status.textContent=`⏱ Iniciando ${name}...`;
      o=window.EPLiveOperations?.add?.(m,a);
-     o=o||(window.EPLiveOperations?.get?.()||[]).find(z=>z.market===m&&z.asset===a);
+     o=o||findOperation(m,a);
      if(!o){
        if(status)status.textContent=`Não foi possível iniciar ${name}. A seleção foi mantida; verifique cotação e limite de 10 ativos.`;
        return null;
@@ -59,7 +68,7 @@
      // MOSTRAR ATIVO deve fixar imediatamente o ativo escolhido na Central de Interpretação.
      window.EPCentralFocus?.set?.(MARKET,a);
      window.dispatchEvent(new CustomEvent("ep-central-focus",{detail:{market:MARKET,asset:a,source:"five-motor-selector"}}));
-     let op=(window.EPLiveOperations?.get?.()||[]).find(o=>o.market===MARKET&&o.asset===a);
+     let op=findOperation(MARKET,a);
      let card=op&&[...document.querySelectorAll("#liveOperations [data-op]")].find(n=>n.dataset.op===op.id);
      if(card){card.scrollIntoView({behavior:"smooth",block:"nearest"});status.textContent=`${String(a).replace("USDT","/USDT")} em acompanhamento.`}
      else status.textContent=`${String(a).replace("USDT","/USDT")} selecionado. Toque em INICIAR ACOMPANHAMENTO para mantê-lo no painel.`;
@@ -72,5 +81,14 @@
  window.addEventListener("live-operations-ready",()=>setTimeout(refresh,0));
  window.addEventListener("crypto-data-updated",refresh);
  window.addEventListener("ep-central-focus",preview);
- window.addEventListener("live-operations-changed",()=>{fill(true);preview()});
+ window.addEventListener("live-operations-changed",({detail})=>{
+   const closed=detail?.closed,api=window.EPLiveOperations;
+   if(closed&&selected&&api.operationKey(closed.market,closed.asset)===api.operationKey(MARKET,selected)){
+     selected="";
+     try{localStorage.removeItem(SELECTED_KEY)}catch{}
+     const status=$("#lopActionStatus");
+     if(status)status.textContent="Acompanhamento encerrado. Selecione outro ativo.";
+   }
+   fill(true);
+ });
 })();
