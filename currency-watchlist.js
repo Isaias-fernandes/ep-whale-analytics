@@ -12,9 +12,9 @@ const clean=list=>[...new Set((Array.isArray(list)?list:[]).map(x=>normalize(Arr
 function read(){
  try{
   const saved=JSON.parse(localStorage.getItem(KEY)||'null');
-  if(Array.isArray(saved)&&saved.length){
+  if(Array.isArray(saved)){
    const normalized=clean(saved);
-   if(normalized.length){
+   {
     if(JSON.stringify(saved)!==JSON.stringify(normalized))localStorage.setItem(KEY,JSON.stringify(normalized));
     return normalized;
    }
@@ -23,9 +23,9 @@ function read(){
  return defaults.length?defaults.map(x=>x.slice()):[];
 }
 function save(pairs){
- if(!Array.isArray(pairs)||!pairs.length)return false;
+ if(!Array.isArray(pairs))return false;
  const normalized=clean(pairs);
- if(!normalized.length)return false;
+ 
  try{localStorage.setItem(KEY,JSON.stringify(normalized));}catch{return false;}
  window.dispatchEvent(new CustomEvent('ep-watchlist-changed',{detail:{pairs:normalized.map(x=>x.slice())}}));
  return true;
@@ -45,7 +45,7 @@ function mount(fallback){
   for(const [symbol,label] of pairs){
    const chip=document.createElement('span');chip.className='ep-watchlist-chip';chip.append(document.createTextNode(label));
    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remover '+label);remove.title='Remover '+label;
-   remove.onclick=()=>{const next=read().filter(x=>x[0]!==symbol);if(!save(next))setStatus('A lista precisa ter ao menos uma moeda.');else{render();setStatus(label+' removida e salva.');}};
+   remove.onclick=()=>{const next=read().filter(x=>x[0]!==symbol);if(!save(next))setStatus('Não foi possível salvar a lista neste navegador.');else{render();setStatus(label+' removida e salva.');}};
    chip.append(remove);tags.append(chip);
   }
  }
