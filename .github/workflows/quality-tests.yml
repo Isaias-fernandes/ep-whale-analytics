@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'app.js'
+      - 'currency-watchlist.js'
       - 'quality-panel.mjs'
       - 'motor6-mtf*.mjs'
       - 'motor6-mtf.css'
@@ -22,6 +23,7 @@ jobs:
           node-version: '24'
       - run: node --test tests/*.test.mjs
       - run: node --check app.js
+      - run: node --check currency-watchlist.js
       - run: node --check quality-panel.mjs
 
       - run: node --check motor6-mtf-panel.mjs
