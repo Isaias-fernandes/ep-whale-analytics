@@ -69,7 +69,7 @@ function autoScan(){
    const sym=norm(key||x?.sym||x?.key);if(!sym||isDismissed(sym)||open.some(o=>norm(o.asset)===sym))continue;
    if(now-(+cooldown[sym]||0)<COOLDOWN_MS)continue;
    let e;try{e=window.EPEarlyLegMotorV1.calc(x)}catch{continue}
-   if(x.observedAt&&now-x.observedAt<=180000&&e&&Number.isFinite(+e.score)&&+e.score>=AUTO_WATCH_SCORE&&e.pattern&&Array.isArray(e.patterns)&&e.patterns.length){
+   if(x.observedAt&&now>=x.observedAt&&now-x.observedAt<=180000&&e&&Number.isFinite(+e.score)&&+e.score>=AUTO_WATCH_SCORE&&e.pattern&&Array.isArray(e.patterns)&&e.patterns.length){
     const gate=qualityGate(sym),confirmed=admission(sym,e,x).confirmed&&gate.ok;
     add(sym,{silent:true,watchOnly:!confirmed,source:confirmed?'auto-pattern-confirmed':'auto-pattern-watch'});
    }
