@@ -23,7 +23,7 @@
     return { cls: "neutral", icon: "⚪", tag: "SEM SINAL" };
   }
   function motorLine(a) {
-    let ms = (a.motors || [])
+    let ms = (Array.isArray(a.motors) ? a.motors : [])
       .map((m) => `${m.ok ? "✓" : "·"} ${m.name}`)
       .join(" • ");
     return ms || "Motores aguardando dados";
@@ -246,7 +246,7 @@
             : a.signalTier === "watch"
               ? "🔎"
               : "⚪";
-    return `<div class="decision-card ${v.cls}">${head(key, market, a, e?.manual)}${dataNote}<div class="tier-badge ${v.cls}">${v.tag}</div><div class="decision-main">${v.icon} ${a.decision}</div><div class="decision-score"><b>${a.level}</b> • Score ${a.score}/100 • ${a.extreme}</div><div class="indicator-strip"><span>Motores <b>${a.motorAgree || 0}/5</b></span><span>RSI <b>${fmt(a.rsi)}</b></span><span>CCI <b>${fmt(a.cci)}</b></span><span>MACD <b>${a.macd > 0 ? "COMPRADOR" : a.macd < 0 ? "VENDEDOR" : "NEUTRO"}</b></span></div>${optionalLine(() => gateLine(x, market), "Reversal Gate")}${optionalLine(() => ampLine(x, market, a.dir), "Amplitude")}${optionalLine(() => ibcLine(x, market, a.dir, a.motorAgree || 0), "IBC")}${optionalLine(() => earlyLegLine(x, market), "Início de Pernada")}<div class="compact-info"><div><b>Motores:</b> ${motorLine(a)}</div><div><b>4 pilares:</b> ${pillars(a, market)}</div><div><b>✓ Favorece:</b> ${a.reasons.length ? a.reasons.join(" • ") : "sem confirmação forte"}</div><div><b>⚠ Cuidado:</b> ${a.risks.length ? a.risks.join(" • ") : "sem alerta principal"}</div><div><b>→ Próximo:</b> ${a.next.join(" • ")}</div></div><div class="action-box ${v.cls} compact-action"><span>O QUE FAZER</span><b>${actionIcon} ${action}</b></div>${trackButton(x, market)}</div>`;
+    return `<div class="decision-card ${v.cls}">${head(key, market, a, e?.manual)}${dataNote}<div class="tier-badge ${v.cls}">${v.tag}</div><div class="decision-main">${v.icon} ${a.decision}</div><div class="decision-score"><b>${a.level}</b> • Score ${a.score}/100 • ${a.extreme}</div><div class="indicator-strip"><span>Motores <b>${a.motorAgree || 0}/5</b></span><span>RSI <b>${fmt(a.rsi)}</b></span><span>CCI <b>${fmt(a.cci)}</b></span><span>MACD <b>${a.macd > 0 ? "COMPRADOR" : a.macd < 0 ? "VENDEDOR" : "NEUTRO"}</b></span></div>${optionalLine(() => gateLine(x, market), "Reversal Gate")}${optionalLine(() => ampLine(x, market, a.dir), "Amplitude")}${optionalLine(() => ibcLine(x, market, a.dir, a.motorAgree || 0), "IBC")}${optionalLine(() => earlyLegLine(x, market), "Início de Pernada")}<div class="compact-info"><div><b>Motores:</b> ${motorLine(a)}</div><div><b>4 pilares:</b> ${pillars(a, market)}</div><div><b>✓ Favorece:</b> ${Array.isArray(a.reasons) && a.reasons.length ? a.reasons.join(" • ") : "sem confirmação forte"}</div><div><b>⚠ Cuidado:</b> ${Array.isArray(a.risks) && a.risks.length ? a.risks.join(" • ") : "sem alerta principal"}</div><div><b>→ Próximo:</b> ${Array.isArray(a.next) ? a.next.join(" • ") : "Aguardar dados"}</div></div><div class="action-box ${v.cls} compact-action"><span>O QUE FAZER</span><b>${actionIcon} ${action}</b></div>${trackButton(x, market)}</div>`;
   }
   function ensureCss() {
     if ($("#centralAutoStyle")) return;
@@ -277,7 +277,7 @@
     );
   }
   let last = "";
-  const diagnostics = { version: 59, errors: {} };
+  const diagnostics = { version: 60, errors: {} };
   function marketCard(market) {
     try {
       const app = window.CryptoApp;
@@ -301,12 +301,19 @@
     if (!el) return;
     let first = marketCard("crypto"), second = null;
     if (map?.size && window.EPDecision?.calc) {
-      const e = pick(map, "crypto", first.selected?.key || null);
-      second = { selected: e, html: card(e, "crypto") };
+      try {
+        const e = pick(map, "crypto", first.selected?.key || null);
+        second = { selected: e, html: card(e, "crypto") };
+      } catch (error) {
+        console.error("Central: segundo sinal", error);
+        second = { selected: null, html: '<div class="decision-card neutral">SEGUNDO SINAL TEMPORARIAMENTE INDISPONÍVEL</div>' };
+      }
     } else {
       second = { selected: null, html: '<div class="decision-card neutral"><div class="decision-main">AGUARDANDO SEGUNDO SINAL CRIPTO</div></div>' };
     }
-    const early = earlyCandidate(map); let html = first.html + second.html + earlyCard(early);
+    let experimental = "";
+    try { experimental = earlyCard(earlyCandidate(map)); } catch (error) { console.error("Central: observador experimental", error); }
+    let html = first.html + second.html + experimental;
     diagnostics.renderedAt = Date.now();
     if (html === last) return;
     last = html;
@@ -350,7 +357,7 @@
     setInterval(() => {
       if (!document.hidden) render();
     }, 4e3);
-    renderMotor6Watch();
+    try { renderMotor6Watch(); } catch (error) { console.error("Central: monitor Motor 6", error); }
     window.addEventListener("ep-motor6-watch-changed", renderMotor6Watch);
     window.addEventListener("ep-motor6-watch-updated", renderMotor6Watch);
     window.EPInterpretation = { render, getStatus: () => ({ ...diagnostics, errors: { ...diagnostics.errors } }) };
