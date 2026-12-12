@@ -9,7 +9,7 @@
   'use strict';
   const KEY='ep_motor_price_evolution_v2', LEGACY_KEY='ep_motor_price_evolution_v1', LIMIT=120, EVENT_LIMIT=120;
   const $=s=>document.querySelector(s), now=()=>Date.now();
-  const MOTOR_NAMES={1:'Técnico principal',2:'Estrutura / microtendência',3:'Volatilidade / Supersinal',4:'Bollinger / Keltner',5:'Volume / fluxo'};
+  const MOTOR_NAMES={1:'Técnico principal',2:'Padrões gráficos V2',3:'Volatilidade / Supersinal',4:'Bollinger / Keltner',5:'Volume / fluxo'};
   let db=load();
 
   function load(){
@@ -148,7 +148,7 @@
     ensure();const root=$('#motorPriceEvolution');if(!root)return;
     const open=Object.values(db.open).sort((a,b)=>(b.peakMotors-a.peakMotors)||(b.startTs-a.startTs));
     const recent=db.closed.slice(0,15),list=[...open,...recent].slice(0,30);
-    root.innerHTML=`<div class="mpe-summary"><span><b>1M+ em acompanhamento:</b> ${open.length}</span><span><b>Episódios encerrados:</b> ${db.closed.length}</span><span><b>Precisão temporal:</b> primeira observação do scanner (até ~10 s)</span></div><div class="mpe-legend">M1 Técnico principal • M2 Estrutura/Microtendência • M3 Volatilidade/Supersinal • M4 Bollinger/Keltner • M5 Volume/Fluxo</div><div class="mpe-wrap"><table class="mpe-table"><thead><tr><th>Ativo / ativações individuais</th><th>1 Motor</th><th>2 Motores</th><th>3 Motores</th><th>4 Motores</th><th>5 Motores</th><th>Pico</th><th>Atual</th><th>Var. desde início</th><th>Tempo</th></tr></thead><tbody>${list.length?list.map(row).join(''):'<tr><td colspan="10">Aguardando o primeiro ativo atingir 1 motor na mesma direção do sinal.</td></tr>'}</tbody></table></div><div class="mpe-note">Cada estágio congela a primeira observação daquele nível, com preço, data/hora e os motores efetivamente ativos. Se a confluência saltar diretamente, por exemplo, de 1 para 3 motores entre duas leituras, o estágio 2 fica marcado como “não observado”; nenhum horário ou preço é inventado. As ativações individuais ficam preservadas em motorFirst/motorEvents para estudo posterior.</div>`;
+    root.innerHTML=`<div class="mpe-summary"><span><b>1M+ em acompanhamento:</b> ${open.length}</span><span><b>Episódios encerrados:</b> ${db.closed.length}</span><span><b>Precisão temporal:</b> primeira observação do scanner (até ~10 s)</span></div><div class="mpe-legend">M1 Técnico principal • M2 Padrões gráficos V2 • M3 Volatilidade/Supersinal • M4 Bollinger/Keltner • M5 Volume/Fluxo</div><div class="mpe-wrap"><table class="mpe-table"><thead><tr><th>Ativo / ativações individuais</th><th>1 Motor</th><th>2 Motores</th><th>3 Motores</th><th>4 Motores</th><th>5 Motores</th><th>Pico</th><th>Atual</th><th>Var. desde início</th><th>Tempo</th></tr></thead><tbody>${list.length?list.map(row).join(''):'<tr><td colspan="10">Aguardando o primeiro ativo atingir 1 motor na mesma direção do sinal.</td></tr>'}</tbody></table></div><div class="mpe-note">Cada estágio congela a primeira observação daquele nível, com preço, data/hora e os motores efetivamente ativos. Se a confluência saltar diretamente, por exemplo, de 1 para 3 motores entre duas leituras, o estágio 2 fica marcado como “não observado”; nenhum horário ou preço é inventado. As ativações individuais ficam preservadas em motorFirst/motorEvents para estudo posterior.</div>`;
   }
   function scan(){
     window.CryptoApp?.getData?.()?.forEach?.(x=>update(x,'crypto'));
