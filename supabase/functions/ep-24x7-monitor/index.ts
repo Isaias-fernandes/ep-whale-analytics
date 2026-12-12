@@ -175,25 +175,56 @@ function score(x:any){
   return {dir:bull>=bear?'BUY':'SELL',score:Math.max(bull,bear)};
 }
 
-function structure(c:any[],dir:string){
-  if(c.length<25)return false;
-  const last=c.at(-1);
-  const prev=c.slice(-21,-1);
-  const hi=Math.max(...prev.map(x=>x.h));
-  const lo=Math.min(...prev.map(x=>x.l));
-  const recent=c.slice(-8);
-  const sl=(recent.at(-1).c-recent[0].c)/(recent[0].c||1);
-  return dir==='BUY'
-    ? (last.c>hi || (sl>0&&recent.at(-1).h>recent[0].h&&recent.at(-1).l>recent[0].l))
-    : (last.c<lo || (sl<0&&recent.at(-1).l<recent[0].l&&recent.at(-1).h<recent[0].h));
-}
 
+// Motor 2 V2. Binance includes the forming candle at the end of each snapshot.
+function structure(c:any[],dir:string){
+  const result=(d:string,detail:string)=>({name:'Motor 2 V2 · '+detail,dir:d,ok:d!=='NEUTRAL'&&d===dir,strength:d==='NEUTRAL'?0:3,detail});
+  const bars=(c||[]).slice(-37,-1);
+  if(bars.length<36||bars.some((x,i)=>![x.o,x.h,x.l,x.c,x.v,x.t].every(Number.isFinite)||
+    x.l<=0||x.v<0||x.h<Math.max(x.o,x.c)||x.l>Math.min(x.o,x.c)||
+    (i>0&&x.t-bars[i-1].t!==bars[1].t-bars[0].t)||bars[1].t<=bars[0].t))
+    return result('NEUTRAL','histórico insuficiente ou inválido');
+  const b=bars[35], a=bars[34], prev=bars.slice(0,35), base=prev.slice(-20);
+  const high=(xs:any[])=>Math.max(...xs.map(x=>x.h)), low=(xs:any[])=>Math.min(...xs.map(x=>x.l));
+  const atr=prev.slice(-14).reduce((s,x,i)=>s+Math.max(x.h-x.l,Math.abs(x.h-bars[20+i].c),Math.abs(x.l-bars[20+i].c)),0)/14;
+  const volume=base.reduce((s,x)=>s+x.v,0)/20;
+  if(!atr||!volume||!b.v)return result('NEUTRAL','sem liquidez ou variação');
+  const rising=b.c>b.o&&b.c>a.c, flow=b.v>=1.2*volume;
+  const buys=[], sells=[];
+  if(a.c>bars[29].c&&a.c-a.o>=atr&&b.c<b.o&&b.o<a.c&&b.c>a.o&&b.o-b.c<=(a.c-a.o)*0.5)
+    sells.push('Harami de baixa');
+  const flag=prev.slice(-5), top=bars[29].c;
+  if(rising&&flow&&top>=1.06*bars[21].c&&low(flag)>=top*.95&&a.c<top&&high(flag)<=bars[29].h&&b.c>high(flag))
+    buys.push('Bull Flag');
+  const peaks=[], bottoms=[];
+  for(let i=1;i<34;i++){
+    if(prev[i].h>prev[i-1].h&&prev[i].h>prev[i+1].h)peaks.push(i);
+    if(prev[i].l<prev[i-1].l&&prev[i].l<prev[i+1].l)bottoms.push(i);
+  }
+  if(peaks.length>=3){
+    const [i,j,k]=peaks.slice(-3);
+    const support=low(prev.slice(i+1,k));
+    if(j-i>=3&&k-j>=3&&prev[i].h>prev[j].h&&prev[j].h>prev[k].h&&a.c>=support&&b.c<support&&b.c<b.o)
+      sells.push('Three Falling Peaks');
+  }
+  const resistance=high(base);
+  if(rising&&flow&&b.c>resistance)buys.push('Rompimento de compra');
+  const obv=(n:number)=>bars.slice(-n).reduce((s,x,i)=>s+Math.sign(x.c-bars[35-n+i].c)*x.v,0);
+  if(bottoms.length>=3){
+    const [i,j,k]=bottoms.slice(-3);
+    if(j-i>=3&&k-j>=3&&prev[i].l<prev[j].l&&prev[j].l<prev[k].l&&
+       rising&&flow&&b.c>=resistance-.5*atr&&b.c<=resistance&&obv(3)>0&&obv(10)>0)
+      buys.push('TRV antecipado');
+  }
+  if(buys.length&&sells.length)return result('NEUTRAL','conflito');
+  return buys.length?result('BUY',buys.join(' + ')):sells.length?result('SELL',sells.join(' + ')):result('NEUTRAL','sem padrão');
+}
 function motorFingerprint(x:any,dir:string,sc:number){
   const technical=(dir==='BUY'
     ? x.macd>0&&x.price>x.vwap&&x.rsi>=50
     : x.macd<0&&x.price<x.vwap&&x.rsi<=50) && sc>=70;
 
-  const st=structure(x.candles,dir);
+  const m2=structure(x.candles,dir), st=m2.ok;
   const buyFlow=(x.flow>.02?1:0)+(x.book>.04?1:0)+(x.oiChange>.2&&x.change>0?1:0)+(x.vol>=1.2?1:0);
   const sellFlow=(x.flow<-.02?1:0)+(x.book<-.04?1:0)+(x.oiChange>.2&&x.change<0?1:0)+(x.vol>=1.2?1:0);
   const flow=dir==='BUY'?buyFlow>=2:sellFlow>=2;
@@ -209,7 +240,7 @@ function motorFingerprint(x:any,dir:string,sc:number){
 
   const list=[
     {id:'technical',name:'Técnico principal',ok:technical,strength:clamp(Math.round(sc),0,100)},
-    {id:'structure',name:'Estrutura / microtendência',ok:st,strength:st?100:0},
+    {id:'structure',name:m2.name,version:2,detail:m2.detail,ok:st,strength:st?100:0},
     {id:'volatility',name:'Volatilidade / Supersinal',ok:volatility,strength:volatility?100:0},
     {id:'squeeze',name:'Bollinger / Keltner',ok:squeeze,strength:squeeze?100:0},
     {id:'flow',name:'Volume / fluxo',ok:flow,strength:clamp((dir==='BUY'?buyFlow:sellFlow)*25,0,100)}
