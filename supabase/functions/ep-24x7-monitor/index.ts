@@ -387,6 +387,7 @@ async function load(sym:string,asset:string){
     motors:m,
     tier,
     fluctuation:fluctuation(x),
+    trialOi:trialInterest(h,last.t),
     motorFingerprint:fp
   };
 }
@@ -924,6 +925,65 @@ function shadowV3Signals(x:any){
   return {version:SHADOW_V3.version,direction,score,activeCount:active.length,buy,sell,signals:candidates};
 }
 
+
+// Paired shadow trials. Never change the official fingerprint or the V3 vote.
+function motorTrials(x:any){
+  const fp=x.motorFingerprint, side=x.direction;
+  if(!['BUY','SELL'].includes(side)||!fp?.list)return {version:1,error:'no_direction'};
+  const c=x.candles.slice(-221,-1), boundary=x.candles.at(-1)?.t;
+  if(c.length<200||c.some((b:any,i:number)=>b.t!==boundary-(c.length-i)*300000||
+    ![b.h,b.l,b.c].every(Number.isFinite)||b.l<=0||b.h<b.c||b.l>b.c))
+    return {version:1,error:'invalid_candles'};
+  const close=c.map((b:any)=>b.c);
+  const vote=(id:string,d:string,values:any)=>{
+    const old=fp.list.find((m:any)=>m.id===id);
+    if(!old)throw Error('missing reference');
+    return {reference:old.ok,signal:d,count:d==='NA'?null:fp.count-Number(old.ok)+Number(d===side),values};
+  };
+  // Wilder DMI / ADX 14
+  let tr=0,plus=0,minus=0,adx=0,di=0;
+  for(let i=1;i<c.length;i++){
+    const b=c[i],a=c[i-1],u=b.h-a.h,d=a.l-b.l,k=i<=14?1:13/14;
+    tr=k*tr+Math.max(b.h-b.l,Math.abs(b.h-a.c),Math.abs(b.l-a.c));
+    plus=k*plus+(u>d&&u>0?u:0);
+    minus=k*minus+(d>u&&d>0?d:0);
+    if(i<14)continue;
+    di=tr?100*(plus-minus)/tr:0;
+    const dx=100*Math.abs(plus-minus)/(plus+minus||1);
+    adx=i<=27?adx+dx/14:(13*adx+dx)/14;
+  }
+  const [a,b,f,g]=[20,30,50,200].map(n=>ema(close,n).at(-1)!);
+  const hist=earlyLegMacd(c).h;
+  const m1=adx>=32&&di>0&&a>b&&b>f&&f>g&&hist>0?'BUY':
+    adx>=32&&di<0&&a<b&&b<f&&f<g&&hist<0?'SELL':'NEUTRAL';
+  // Compare consecutive complete UTC buckets, even during a delayed scan.
+  const moves=[1,3,12].map(n=>{
+    const end=c.length-1-(boundary/300000)%n;
+    return 100*(close[end]/close[end-n]-1);
+  });
+  const m3=moves.every(r=>r>0)?'BUY':moves.every(r=>r<0)?'SELL':'NEUTRAL';
+  const lag=x.trialOi?.lag??0;
+  const recent=c.slice(c.length-6-lag,c.length-lag),vol=recent.reduce((s:number,z:any)=>s+z.v,0);
+  const flow=recent.reduce((s:number,z:any)=>s+2*z.tb-z.v,0)/vol;
+  const move=100*(close.at(-1-lag)/close.at(-7-lag)-1);
+  const oi=x.trialOi?.pct??null;
+  const valid=Number.isFinite(oi)&&vol>0&&Number.isFinite(flow)&&Math.abs(flow)<=1;
+  const m5=!valid?'NA':oi>=.4&&move>=.2&&flow>.08?'BUY':
+    oi>=.4&&move<=-.2&&flow<-.08?'SELL':'NEUTRAL';
+  return {version:1,m1:vote('technical',m1,{adx,di,hist,ema:[a,b,f,g]}),
+    m3:vote('volatility',m3,{moves}),m5:vote('flow',m5,{oi,move,lag,flow:vol?flow:null})};
+}
+function trialInterest(h:any,t:number){
+  if(!Array.isArray(h))return null;
+  const end=h.find(z=>+z?.timestamp===t)||h.find(z=>+z?.timestamp===t-300000);
+  const start=h.find(z=>+z?.timestamp===Number(end?.timestamp)-1800000);
+  const a=Number(start?.sumOpenInterest),b=Number(end?.sumOpenInterest);
+  return a>0&&b>0?{pct:100*(b/a-1),lag:(t-Number(end.timestamp))/300000}:null;
+}
+function safeTrials(x:any){
+  try{return motorTrials(x)}catch{return {version:1,error:'trial_failed'}}
+}
+
 async function saveShadowV3(x:any,observedAt:string,pendingRows:any[],episodeId:string|null=null){
   const result=shadowV3Signals(x);
   const candleTime=new Date(x.candles.at(-1).t).toISOString();
@@ -933,7 +993,7 @@ async function saveShadowV3(x:any,observedAt:string,pendingRows:any[],episodeId:
     active_signal_count:result.activeCount,signals:result.signals,
     official_direction:x.direction,official_score:x.score,
     official_motor_count:x.motors,official_tier:x.tier,
-    metrics:{buy:result.buy,sell:result.sell,shadow_mode:true,official_unchanged:true},
+    metrics:{buy:result.buy,sell:result.sell,shadow_mode:true,official_unchanged:true,trials:safeTrials(x)},
     source:result.version
   };
   pendingRows.push(payload);
