@@ -16,6 +16,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.EP_ANALYTICS_DATABASE_URL }}
           PGSSLMODE: verify-full
+          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
           PGCONNECT_TIMEOUT: '15'
           PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000'
         shell: bash
@@ -24,9 +25,24 @@ jobs:
             echo "Database credential unavailable"
             exit 1
           fi
-          if psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "BEGIN READ ONLY; SELECT 1; COMMIT;" >/dev/null 2>&1; then
+          umask 077
+          errfile=$(mktemp)
+          trap 'rm -f "$errfile"' EXIT
+          if psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "BEGIN READ ONLY; SELECT 1; COMMIT;" >/dev/null 2>"$errfile"; then
             echo "Read-only connection successful"
           else
-            echo "Connection failed; verify credential, TLS and network settings"
+            if grep -Eqi 'certificate|SSL|TLS' "$errfile"; then
+              echo "::error::TLS or certificate validation failed"
+            elif grep -Eqi 'password authentication failed|authentication|no password supplied' "$errfile"; then
+              echo "::error::Database authentication failed"
+            elif grep -Eqi 'could not translate host|name or service not known' "$errfile"; then
+              echo "::error::Database DNS resolution failed"
+            elif grep -Eqi 'timeout|timed out|network is unreachable|connection refused|no route to host' "$errfile"; then
+              echo "::error::Database network connectivity failed"
+            elif grep -Eqi 'invalid URI|invalid connection|invalid percent|invalid integer' "$errfile"; then
+              echo "::error::Database connection string format invalid"
+            else
+              echo "::error::Database connection or read-only query failed (details withheld to protect credentials)"
+            fi
             exit 1
           fi
