@@ -1,0 +1,32 @@
+name: EP Intelligence connection check
+on:
+  push:
+    branches: [experiment/ep-intelligence]
+    paths: ['.github/workflows/ep-intelligence-connection.yml']
+permissions:
+  contents: read
+jobs:
+  connection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Verify read-only connection
+        env:
+          DATABASE_URL: ${{ secrets.EP_ANALYTICS_DATABASE_URL }}
+          PGSSLMODE: verify-full
+          PGCONNECT_TIMEOUT: '15'
+          PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000'
+        shell: bash
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "Database credential unavailable"
+            exit 1
+          fi
+          if psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "BEGIN READ ONLY; SELECT 1; COMMIT;" >/dev/null 2>&1; then
+            echo "Read-only connection successful"
+          else
+            echo "Connection failed; verify credential, TLS and network settings"
+            exit 1
+          fi
