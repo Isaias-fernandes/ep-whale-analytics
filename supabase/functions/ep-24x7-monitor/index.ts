@@ -1,3 +1,19 @@
+import { epHistoryFetch } from "./history.ts";
+import postgres from "npm:postgres@3.4.7";
+const TIDB_HOST="2dga17ubhmf5zqjq.gateway01.us-east-1.prod.aws.pg.tidbcloud.com";
+const TIDB_USER="2dga17ubhmf5zqjq.postgres";
+const HISTORY_SCHEMA="create table if not exists public.ep_signal_history_v1 (id bigint generated always as identity not null,episode_id text not null,market text not null,asset text not null,direction text not null,event_type text not null,observed_at timestamp with time zone default now() not null,price numeric,entry_price numeric,exit_price numeric,return_pct numeric,decision_score numeric,signal_tier text,motor_count smallint,motor_technical boolean,motor_structure boolean,motor_volatility boolean,motor_squeeze boolean,motor_flow boolean,technical_score numeric,structure_score numeric,volatility_score numeric,squeeze_score numeric,flow_score numeric,ibc_score numeric,reversal_score numeric,adaptive_v6_confidence numeric,metrics jsonb default '{}'::jsonb not null,source text default 'ep-history-api-v1'::text not null,created_at timestamp with time zone default now() not null,constraint crypto_only_market CHECK ((lower(market) = 'crypto'::text)),constraint ep_signal_history_v1_direction_check CHECK ((direction = ANY (ARRAY['BUY'::text, 'SELL'::text, 'NEUTRAL'::text]))),constraint ep_signal_history_v1_event_type_check CHECK ((event_type = ANY (ARRAY['OPEN'::text, 'SNAPSHOT'::text, 'CLOSED'::text]))),constraint ep_signal_history_v1_motor_count_check CHECK (((motor_count >= 0) AND (motor_count <= 5))),constraint ep_signal_history_v1_pkey PRIMARY KEY (id))";
+const TYPES={"id":"bigint","episode_id":"text","market":"text","asset":"text","direction":"text","event_type":"text","observed_at":"timestamp with time zone","price":"numeric","entry_price":"numeric","exit_price":"numeric","return_pct":"numeric","decision_score":"numeric","signal_tier":"text","motor_count":"smallint","motor_technical":"boolean","motor_structure":"boolean","motor_volatility":"boolean","motor_squeeze":"boolean","motor_flow":"boolean","technical_score":"numeric","structure_score":"numeric","volatility_score":"numeric","squeeze_score":"numeric","flow_score":"numeric","ibc_score":"numeric","reversal_score":"numeric","adaptive_v6_confidence":"numeric","metrics":"jsonb","source":"text","created_at":"timestamp with time zone"};
+const INSERT_COLUMNS=["episode_id","market","asset","direction","event_type","observed_at","price","entry_price","exit_price","return_pct","decision_score","signal_tier","motor_count","motor_technical","motor_structure","motor_volatility","motor_squeeze","motor_flow","technical_score","structure_score","volatility_score","squeeze_score","flow_score","ibc_score","reversal_score","adaptive_v6_confidence","metrics","source"];
+const HIST="public.ep_signal_history_v1";
+function openHistory(){const password=Deno.env.get("TIDB_PASSWORD");if(!password)throw Error("TIDB_CONFIGURATION_MISSING");return postgres({host:TIDB_HOST,port:5432,username:TIDB_USER,password,database:"postgres",ssl:"verify-full",max:1,connect_timeout:10,idle_timeout:5,prepare:false});}
+let historyDb:ReturnType<typeof postgres>|undefined;
+let initialized:Promise<any>|undefined;
+async function getHistory(){if(!historyDb)historyDb=openHistory();if(!initialized)initialized=historyDb.unsafe(HISTORY_SCHEMA).catch(e=>{initialized=undefined;throw e;});await initialized;return historyDb;}
+function normalizeHistoryRow(r:any){const out={...r};for(const [k,t] of Object.entries(TYPES)){if((t==="numeric"||t==="smallint"||t==="bigint")&&out[k]!=null){const n=Number(out[k]);if(Number.isFinite(n)&&(t!=="bigint"||Number.isSafeInteger(n)))out[k]=n;}}return out;}
+async function tidbInsert(db:any,rows:any[]){const args:any[]=[];const values=rows.map(row=>"("+INSERT_COLUMNS.map(k=>{let v=row[k];if(k==="metrics")v=JSON.stringify(v??{});args.push(v??null);return "$"+args.length+"::"+(TYPES as Record<string,string>)[k];}).join(",")+")").join(",");const result=await db.unsafe("insert into "+HIST+" ("+INSERT_COLUMNS.join(",")+") values "+values+" returning id,episode_id,event_type,observed_at",args);return result.map(normalizeHistoryRow);}
+async function tidbRead(db:any,url:URL,closedOnly:boolean,limit:number){const terms:string[]=[],args:any[]=[];function filter(k:string,v:string){if(v){args.push(v);terms.push(k+"=$"+args.length);}}if(closedOnly)filter("event_type","CLOSED");filter("market",(url.searchParams.get("market")??"").trim().toLowerCase());filter("asset",(url.searchParams.get("asset")??"").trim().toUpperCase());filter("episode_id",(url.searchParams.get("episode_id")??"").trim());args.push(limit);const result=await db.unsafe("select * from "+HIST+(terms.length?" where "+terms.join(" and "):"")+" order by observed_at desc limit $"+args.length,args);return result.map(normalizeHistoryRow);}
+
 import './multimotor-test-core.js';
 import './early-leg-episode-core.js';
 const PAIRS = [
@@ -573,7 +589,7 @@ function whaleIgnitionV1(obs:any){
 }
 
 async function whaleObserverPostEvent(url:string,H:any,payload:any){
-  const r=await fetch(`${url}/rest/v1/ep_whale_ignition_events`,{
+  const r=await epHistoryFetch(`${url}/rest/v1/ep_whale_ignition_events`,{
     method:'POST',
     headers:H,
     body:JSON.stringify(payload)
@@ -1162,7 +1178,7 @@ async function fetchPendingEarlyEventsMap(url:string,H:any,assets:string[]){
   batchUrl.searchParams.set('completed_24h','eq.false');
   batchUrl.searchParams.set('order','observed_at.asc');
   batchUrl.searchParams.set('limit',String(assets.length*40));
-  const response=await fetch(batchUrl,{headers:H,signal:AbortSignal.timeout(5000)}).catch(()=>null);
+  const response=await epHistoryFetch(batchUrl,{headers:H,signal:AbortSignal.timeout(5000)}).catch(()=>null);
   if(response?.ok){
     const rows=await response.json().catch(()=>[]);
     for(const row of rows||[]){
@@ -1180,7 +1196,7 @@ async function fetchPendingEarlyEventsMap(url:string,H:any,assets:string[]){
     one.searchParams.set('completed_24h','eq.false');
     one.searchParams.set('order','observed_at.asc');
     one.searchParams.set('limit','40');
-    const r=await fetch(one,{headers:H,signal:AbortSignal.timeout(5000)}).catch(()=>null);
+    const r=await epHistoryFetch(one,{headers:H,signal:AbortSignal.timeout(5000)}).catch(()=>null);
     if(!r?.ok)return [asset,[]] as [string,any[]];
     return [asset,await r.json().catch(()=>[])] as [string,any[]];
   }));
@@ -1218,9 +1234,14 @@ async function fetchStateMap(url:string,H:any,table:string,select:string,filterK
 }
 
 async function flushRestRows(url:string,H:any,path:string,rows:any[],prefer:string|null,label:string){
+  if(path.split("?")[0]==="ep_signal_history_v1"){
+    if(!rows.length)return true;
+    try { await tidbInsert(await getHistory(),rows); return true; }
+    catch { console.error("SIGNAL_HISTORY_TIDB_FAILED"); return false; }
+  }
   if(!rows.length)return;
   const headers={...H,'Prefer':prefer?`${prefer},return=minimal`:'return=minimal'};
-  const send=(payload:any)=>fetch(`${url}/rest/v1/${path}`,{
+  const send=(payload:any)=>epHistoryFetch(`${url}/rest/v1/${path}`,{
     method:'POST',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)
   });
   let response=await send(rows);
@@ -1511,7 +1532,7 @@ Deno.serve(async(req)=>{
     }
   }
 
-  await flushRestRows(url,H,'ep_signal_history_v1',pendingHistoryRows.filter(row=>row.event_type==='OPEN'||row.event_type==='CLOSED'),null,'SIGNAL_HISTORY_BATCH');
+  const historyStorageOk=await flushRestRows(url,H,'ep_signal_history_v1',pendingHistoryRows.filter(row=>row.event_type==='OPEN'||row.event_type==='CLOSED'),null,'SIGNAL_HISTORY_BATCH');
   await flushRestRows(url,H,'ep_pre_signal_history',pendingPreSignalRows,null,'PRE_SIGNAL_BATCH');
   await flushRestRows(url,H,'ep_early_leg_v2_events',pendingEarlyLegEvents,null,'EARLY_EVENT_BATCH');
   await flushRestRows(url,H,'ep_whale_ignition_state?on_conflict=market,asset',pendingWhaleStateRows,'resolution=merge-duplicates','WHALE_STATE_BATCH');
@@ -1521,7 +1542,7 @@ Deno.serve(async(req)=>{
   await flushRestRows(url,H,'ep_signal_state?on_conflict=market,symbol',pendingSignalStateRows,'resolution=merge-duplicates','SIGNAL_STATE_BATCH');
 
   if(pendingEarlyLegUpdates.length){
-    let batchResponse=await fetch(`${url}/rest/v1/rpc/ep_update_early_leg_v2_events_batch`,{
+    let batchResponse=await epHistoryFetch(`${url}/rest/v1/rpc/ep_update_early_leg_v2_events_batch`,{
       method:'POST',
       headers:H,
       body:JSON.stringify({p_updates:pendingEarlyLegUpdates}),
@@ -1530,7 +1551,7 @@ Deno.serve(async(req)=>{
     if(!batchResponse.ok){
       const detail=await batchResponse.text().catch(()=> '');
       console.error('EARLY_BATCH_UPDATE_FAILED',batchResponse.status,detail.slice(0,500));
-      batchResponse=await fetch(`${url}/rest/v1/rpc/ep_update_early_leg_v2_events_batch`,{
+      batchResponse=await epHistoryFetch(`${url}/rest/v1/rpc/ep_update_early_leg_v2_events_batch`,{
         method:'POST',
         headers:H,
         body:JSON.stringify({p_updates:pendingEarlyLegUpdates}),
@@ -1554,7 +1575,7 @@ Deno.serve(async(req)=>{
     const repErrors=[];
     for(let i=0;i<repBatches.length;i++){
       try{
-        const response=await fetch(`${url}/rest/v1/rpc/ep_collect_rep_10d`,{method:'POST',headers:H,
+        const response=await epHistoryFetch(`${url}/rest/v1/rpc/ep_collect_rep_10d`,{method:'POST',headers:H,
           body:JSON.stringify({p_samples:repBatches[i]}),signal:AbortSignal.timeout(20000)});
         if(!response.ok)throw Error('HTTP '+response.status+' '+(await response.text()).slice(0,250));
       }catch(e){
@@ -1572,7 +1593,7 @@ Deno.serve(async(req)=>{
     for(let i=0;i<multimotorSamples.length;i+=batchSize){
       const batch=multimotorSamples.slice(i,i+batchSize);
       try{
-        const response=await fetch(`${url}/rest/v1/rpc/ep_collect_mm_validation_v1`,{
+        const response=await epHistoryFetch(`${url}/rest/v1/rpc/ep_collect_mm_validation_v1`,{
           method:'POST',headers:H,
           body:JSON.stringify({p_samples:batch}),
           signal:AbortSignal.timeout(20000)
@@ -1594,7 +1615,7 @@ Deno.serve(async(req)=>{
         status:err?'partial':'ok',
         symbols_ok:ok,
         symbols_error:err,
-        details:{errors,total:PAIRS.length,episodeTrackingOk,multimotorTestOk}
+        details:{errors,total:PAIRS.length,episodeTrackingOk,multimotorTestOk,historyStorageOk}
       })
     });
   }
@@ -1608,6 +1629,8 @@ Deno.serve(async(req)=>{
       errors:errors.slice(0,5),
       episodeTrackingOk,
       multimotorTestOk,
+      historyStorageOk,
+      signalHistoryStorage:'TiDB',
       at:new Date().toISOString()
     }),
     {headers:{'content-type':'application/json'}}
