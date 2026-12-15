@@ -12,6 +12,7 @@ export async function createHistorySchema(sql:any){
  for(const statement of RPC_DDL)await sql.unsafe(statement);
 }
 function typeFor(t:string,k:string){const typ=(CONF[t as keyof typeof CONF].types as Record<string,string>)[k];if(!typ)throw Error("UNSUPPORTED_COLUMN");return typ;}
+function castFor(t:string,k:string){return typeFor(t,k)==="jsonb"?"text::jsonb":typeFor(t,k);}
 function formatValue(t:string,k:string,v:any){return typeFor(t,k)==="jsonb"&&v!==null?JSON.stringify(v):v;}
 export async function insertHistory(sql:any,t:string,input:any,prefer=""){
  if(!TABLES.has(t))throw Error("TABLE_NOT_ALLOWED");
@@ -21,7 +22,7 @@ export async function insertHistory(sql:any,t:string,input:any,prefer=""){
  await sql.begin(async(tx:any)=>{
  for(const [sig,items] of groups){const columns=sig.split(",");for(let start=0;start<items.length;start+=100){
  const batch=items.slice(start,start+100),args:any[]=[];
- const values=batch.map(r=>"("+columns.map(k=>{args.push(formatValue(t,k,r[k]??null));return "$"+args.length+"::"+typeFor(t,k);}).join(",")+")").join(",");
+ const values=batch.map(r=>"("+columns.map(k=>{args.push(formatValue(t,k,r[k]??null));return "$"+args.length+"::"+castFor(t,k);}).join(",")+")").join(",");
  let conflict="";
  if(t==="ep_shadow_v3_history"&&prefer.includes("merge-duplicates")){const k=["market","asset","candle_time","source"];const up=columns.filter(c=>!k.includes(c)&&c!=="id");conflict=" on conflict ("+k.join(",")+") "+(up.length?"do update set "+up.map(c=>c+"=excluded."+c).join(","):"do nothing");}
  if(t==="ep_h1_signal_events"&&prefer.includes("ignore-duplicates"))conflict=" on conflict (market,asset,candle_time,direction,source) do nothing";
@@ -46,11 +47,11 @@ export async function readHistory(sql:any,t:string,u:URL){
 export async function patchHistory(sql:any,t:string,u:URL,patch:any){
  if(t!=="ep_h1_signal_events")throw Error("PATCH_NOT_ALLOWED");const id=u.searchParams.get("id")||"";if(!/^eq\.[0-9]+$/.test(id))throw Error("INVALID_ID");
  const keys=Object.keys(patch);if(keys.some(k=>k==="id"))throw Error("ID_IMMUTABLE");const args=keys.map(k=>formatValue(t,k,patch[k]));args.push(id.slice(3));
- await sql.unsafe("update public."+t+" set "+keys.map((k,i)=>k+"=$"+(i+1)+"::"+typeFor(t,k)).join(",")+" where id=$"+args.length+"::bigint",args);
+ await sql.unsafe("update public."+t+" set "+keys.map((k,i)=>k+"=$"+(i+1)+"::"+castFor(t,k)).join(",")+" where id=$"+args.length+"::bigint",args);
 }
 async function earlyUpdates(sql:any,updates:any[]){
  if(!Array.isArray(updates)||updates.length>5000)throw Error("INVALID_UPDATES");
- return sql.begin(async(tx:any)=>{let n=0;for(const u of updates){const result=await tx.unsafe("update public.ep_early_leg_v2_events set max_favorable_pct=$1::numeric,max_adverse_pct=$2::numeric,checkpoints=$3::jsonb,completed_24h=$4::boolean where id=$5::bigint returning id",[u.max_favorable_pct,u.max_adverse_pct,JSON.stringify(u.checkpoints),u.completed_24h,String(u.id)]);n+=result.length;}return n;});
+ return sql.begin(async(tx:any)=>{let n=0;for(const u of updates){const result=await tx.unsafe("update public.ep_early_leg_v2_events set max_favorable_pct=$1::numeric,max_adverse_pct=$2::numeric,checkpoints=$3::text::jsonb,completed_24h=$4::boolean where id=$5::bigint returning id",[u.max_favorable_pct,u.max_adverse_pct,JSON.stringify(u.checkpoints),u.completed_24h,String(u.id)]);n+=result.length;}return n;});
 }
 export async function epHistoryFetch(request:string|URL,init:any={}):Promise<Response>{
  const u=new URL(request.toString());const origin=Deno.env.get("SUPABASE_URL");
