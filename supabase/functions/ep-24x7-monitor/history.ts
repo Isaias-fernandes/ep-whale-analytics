@@ -4,7 +4,7 @@ const RPC_DDL=["CREATE OR REPLACE FUNCTION public.ep_mmtest_arm(p_at bigint, p_d
 const TABLES=new Set(Object.keys(CONF));
 const HOST="2dga17ubhmf5zqjq.gateway01.us-east-1.prod.aws.pg.tidbcloud.com";
 const USER="2dga17ubhmf5zqjq.postgres";
-export function connectHistory(){const password=Deno.env.get("TIDB_PASSWORD");if(!password)throw Error("TIDB_PASSWORD_MISSING");return postgres({host:HOST,port:5432,username:USER,password,database:"postgres",ssl:"verify-full",max:1,connect_timeout:10,idle_timeout:5,prepare:false});}
+export function connectHistory(){const password=Deno.env.get("TIDB_PASSWORD");if(!password)throw Error("TIDB_PASSWORD_MISSING");return postgres({host:HOST,port:5432,username:USER,password,database:"postgres",ssl:"verify-full",max:1,connect_timeout:10,idle_timeout:60,prepare:false});}
 let db:any;
 export function historyDb(){return db??(db=connectHistory());}
 export async function createHistorySchema(sql:any){
@@ -30,7 +30,7 @@ export async function insertHistory(sql:any,t:string,input:any,prefer=""){
  }}
  });
 }
-function typedRows(t:string,rows:any[]){return rows.map(row=>{const out={...row};for(const [k,typ] of Object.entries(CONF[t as keyof typeof CONF].types)){if(out[k]!=null&&["numeric","bigint","integer","smallint","double precision"].includes(typ)){const v=Number(out[k]);if(Number.isFinite(v)&&(typ!=="bigint"||Number.isSafeInteger(v)))out[k]=v;}}return out;});}
+function typedRows(t:string,rows:any[]){return rows.map(row=>{const out={...row};for(const [k,typ] of Object.entries(CONF[t as keyof typeof CONF].types)){if(typ==="jsonb"&&typeof out[k]==="string"){try{const parsed=JSON.parse(out[k]);if(parsed&&typeof parsed==="object")out[k]=parsed;}catch{/* retain raw value for inspection */}}if(out[k]!=null&&["numeric","bigint","integer","smallint","double precision"].includes(typ)){const v=Number(out[k]);if(Number.isFinite(v)&&(typ!=="bigint"||Number.isSafeInteger(v)))out[k]=v;}}return out;});}
 export async function readHistory(sql:any,t:string,u:URL){
  const cols=u.searchParams.get("select")||"*",selected=cols==="*"?"*":cols.split(",").map(k=>{typeFor(t,k);return k;}).join(",");
  const where:string[]=[],args:any[]=[];
