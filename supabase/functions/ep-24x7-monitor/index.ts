@@ -9,7 +9,7 @@ const HIST="public.ep_signal_history_v1";
 function openHistory(){const password=Deno.env.get("TIDB_PASSWORD");if(!password)throw Error("TIDB_CONFIGURATION_MISSING");return postgres({host:TIDB_HOST,port:5432,username:TIDB_USER,password,database:"postgres",ssl:"verify-full",max:1,connect_timeout:10,idle_timeout:5,prepare:false});}
 let historyDb:ReturnType<typeof postgres>|undefined;
 let initialized:Promise<any>|undefined;
-async function getHistory(){if(!historyDb)historyDb=openHistory();if(!initialized)initialized=historyDb.unsafe(HISTORY_SCHEMA).catch(e=>{initialized=undefined;throw e;});await initialized;return historyDb;}
+async function getHistory(){return observerHistoryDb();}
 function normalizeHistoryRow(r:any){const out={...r};for(const [k,t] of Object.entries(TYPES)){if((t==="numeric"||t==="smallint"||t==="bigint")&&out[k]!=null){const n=Number(out[k]);if(Number.isFinite(n)&&(t!=="bigint"||Number.isSafeInteger(n)))out[k]=n;}}return out;}
 async function tidbInsert(db:any,rows:any[]){const args:any[]=[];const values=rows.map(row=>"("+INSERT_COLUMNS.map(k=>{let v=row[k];if(k==="metrics")v=JSON.stringify(v??{});args.push(v??null);return "$"+args.length+"::"+(k==="metrics"?"text::jsonb":(TYPES as Record<string,string>)[k]);}).join(",")+")").join(",");const result=await db.unsafe("insert into "+HIST+" ("+INSERT_COLUMNS.join(",")+") values "+values+" returning id,episode_id,event_type,observed_at",args);return result.map(normalizeHistoryRow);}
 async function tidbRead(db:any,url:URL,closedOnly:boolean,limit:number){const terms:string[]=[],args:any[]=[];function filter(k:string,v:string){if(v){args.push(v);terms.push(k+"=$"+args.length);}}if(closedOnly)filter("event_type","CLOSED");filter("market",(url.searchParams.get("market")??"").trim().toLowerCase());filter("asset",(url.searchParams.get("asset")??"").trim().toUpperCase());filter("episode_id",(url.searchParams.get("episode_id")??"").trim());args.push(limit);const result=await db.unsafe("select * from "+HIST+(terms.length?" where "+terms.join(" and "):"")+" order by observed_at desc limit $"+args.length,args);return result.map(normalizeHistoryRow);}
@@ -1314,6 +1314,7 @@ Deno.serve(async(req)=>{
     const log=await db`insert into public.ep_backend_runs(id,status,details) values (${unique}::bigint,'running',${JSON.stringify({shard:shard??null,total:selectedPairs.length})}::text::jsonb) returning id::text`;
     runId=log[0]?.id??null;
   }catch(e){runLogOk=false;console.error("EP_TIDB_RUN_LOG_START",String(e?.code||"ERROR"));}
+  if(shard!==undefined)console.log("EP_PHASE run_log",runLogOk);
   let ok=0,err=0;
   const errors:any[]=[];
   const pendingEarlyLegUpdates:any[]=[];
@@ -1337,13 +1338,16 @@ Deno.serve(async(req)=>{
 
     ]);
 
+  if(shard!==undefined)console.log("EP_PHASE state_read");
   for(let i=0;i<selectedPairs.length;i+=5){
     const pairGroup=selectedPairs.slice(i,i+5);
     const pendingEventsByAsset=await fetchPendingEarlyEventsMap(url,H,pairGroup.map(([sym])=>sym));
+    if(shard!==undefined)console.log("EP_PHASE event_read");
     await Promise.all(
       pairGroup.map(async([sym,asset])=>{
         try{
           const x=await load(sym,asset);
+          if(shard!==undefined)console.log("EP_PHASE asset_loaded",sym);
           const now=Date.now();
 
           // CAMADA OBSERVADORA: não altera score, motores, tier, OPEN ou CLOSED.
@@ -1537,6 +1541,7 @@ Deno.serve(async(req)=>{
     }
   }
 
+  if(shard!==undefined)console.log("EP_PHASE flush");
   const historyStorageOk=await flushRestRows(url,H,'ep_signal_history_v1',pendingHistoryRows.filter(row=>row.event_type==='OPEN'||row.event_type==='CLOSED'),null,'SIGNAL_HISTORY_BATCH');
   await flushRestRows(url,H,'ep_pre_signal_history',pendingPreSignalRows,null,'PRE_SIGNAL_BATCH');
   await flushRestRows(url,H,'ep_early_leg_v2_events',pendingEarlyLegEvents,null,'EARLY_EVENT_BATCH');
@@ -1568,6 +1573,7 @@ Deno.serve(async(req)=>{
     }
   }
 
+  if(shard!==undefined)console.log("EP_PHASE flush_complete");
   let episodeTrackingOk=true;
   if(episodeSamples.length){
     const btcSample=episodeSamples.find(s=>s?.current?.asset==='BTCUSDT');
