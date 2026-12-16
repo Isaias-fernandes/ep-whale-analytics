@@ -10,7 +10,10 @@ for(const name of names){
  let serve, reads=0;
  const context={Deno:{serve:f=>serve=f},Request,Response,Headers,Blob,CompressionStream,Uint8Array,TextDecoder,Date,Map,Set,JSON,Promise};
  vm.createContext(context);
- vm.runInContext(stripTypeScriptTypes(source.slice(0,source.indexOf('\n\n',source.indexOf('function serveProtectedRead'))+2)||source),context);
+ const start=source.indexOf('const TRAFFIC_PROTECTION');
+ const end=source.indexOf('\n\n',source.indexOf('function serveProtectedRead'));
+ assert(start>=0 && end>start,'Protected wrapper not found: '+name);
+ vm.runInContext(stripTypeScriptTypes(source.slice(start,end)),context);
  context.serveProtectedRead(async()=>{reads++;await new Promise(r=>setTimeout(r,5));return Response.json({ok:true,rows:Array(100).fill({asset:'BTC',phase:'confirmed'})});});
  const req=()=>new Request('https://example.com/status',{headers:{'Accept-Encoding':'gzip'}});
  const [a,b]=await Promise.all([serve(req()),serve(req())]);assert.equal(reads,1);assert.equal(a.headers.get('Content-Encoding'),'gzip');assert((await a.arrayBuffer()).byteLength<1000);await serve(req());assert.equal(reads,1);
