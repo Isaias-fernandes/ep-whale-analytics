@@ -2,11 +2,11 @@
  'use strict';
  const W=window.EPWaveMath, root=document.getElementById('epWavePanel');if(!W||!root)return;
  // Legacy historical endpoint disabled: history must come exclusively from TiDB.
- const WAVE_API=null;
+ const WAVE_API='https://ep-whale-api.isaiasf59.workers.dev/analytics/candles';
  const pairs=window.CryptoApp?.getPairs?.()||[['BTCUSDT','BTC']];
  const fmt=(v,d=2)=>v!=null&&Number.isFinite(+v)?(+v).toLocaleString('pt-BR',{maximumFractionDigits:d}):'—';
  const time=v=>v?new Date(v).toLocaleString('pt-BR'):'—';
- root.innerHTML=`<div class="wave-controls"><label>Ativo<select id="waveSymbol">${pairs.map(([s,k])=>`<option value="${s}">${k}/USDT</option>`).join('')}</select></label><button id="waveRefresh" type="button">Atualizar mapa</button></div><p id="waveStatus" role="status">Carregando...</p><div id="waveSummary"></div><div class="wave-scroll"><table class="price-track"><thead><tr><th>Janela</th><th>Fase descritiva</th><th>Tendência estrutural</th><th>Variação</th><th>Mínima</th><th>Máxima</th><th>Preço atual</th><th>Posição na faixa</th><th>Amplitude</th><th>Recuo da máxima</th><th>Dist. mínima</th><th>Dist. máxima</th><th>RSI 14</th><th>CCI 14</th><th>MACD 12/26/9</th><th>ADX 14</th><th>ATR 14</th><th>OBV</th><th>Volume fechado</th><th>Volume x</th></tr></thead><tbody id="waveRows"></tbody></table></div><p class="sub">Tendência estrutural usa topos e fundos confirmados (2 candles depois), calculada na memória e sem gravação. 14D e 30D são observacionais; janelas curtas podem não ter candles suficientes.</p><details><summary>Histórico TiDB — integração pendente</summary><p id="waveHistoryStatus"></p><div class="wave-scroll"><table class="price-track"><thead><tr><th>Janela</th><th>Preço inicial registrado</th><th>Preço final registrado</th><th>Variação</th><th>Posição</th><th>Amostras</th><th>Cobertura</th></tr></thead><tbody id="waveHistoryRows"></tbody></table></div><div class="wave-controls"><label>Leitura registrada em<input id="waveAnchor" type="datetime-local"></label><button id="waveOutcomes" type="button">Ver o que aconteceu depois</button></div><p id="waveOutcomeStatus"></p><div class="wave-scroll"><table class="price-track"><thead><tr><th>Após</th><th>Preço inicial</th><th>Preço posterior</th><th>Variação</th><th>Horário real</th></tr></thead><tbody id="waveOutcomeRows"></tbody></table></div><p class="sub">Histórico exclusivo do TiDB; cobertura e retenção ainda não verificadas. As janelas medem duração; os indicadores usam candles agregados do período correspondente. Nenhuma ordem é executada.</p></details>`;
+ root.innerHTML=`<div class="wave-controls"><label>Ativo<select id="waveSymbol">${pairs.map(([s,k])=>`<option value="${s}">${k}/USDT</option>`).join('')}</select></label><button id="waveRefresh" type="button">Atualizar mapa</button></div><p id="waveStatus" role="status">Carregando...</p><div id="waveSummary"></div><div class="wave-scroll"><table class="price-track"><thead><tr><th>Janela</th><th>Fase descritiva</th><th>Tendência estrutural</th><th>Variação</th><th>Mínima</th><th>Máxima</th><th>Preço atual</th><th>Posição na faixa</th><th>Amplitude</th><th>Recuo da máxima</th><th>Dist. mínima</th><th>Dist. máxima</th><th>RSI 14</th><th>CCI 14</th><th>MACD 12/26/9</th><th>ADX 14</th><th>ATR 14</th><th>OBV</th><th>Volume fechado</th><th>Volume x</th></tr></thead><tbody id="waveRows"></tbody></table></div><p class="sub">Tendência estrutural usa topos e fundos confirmados (2 candles depois), calculada na memória e sem gravação. 14D e 30D são observacionais; janelas curtas podem não ter candles suficientes.</p><details><summary>Histórico TiDB — variação por janela</summary><p id="waveHistoryStatus"></p><div class="wave-scroll"><table class="price-track"><thead><tr><th>Janela</th><th colspan="2">Fechamento da janela</th><th>Variação</th><th>Distância da mínima</th><th>Resolução</th><th>Cobertura</th></tr></thead><tbody id="waveHistoryRows"></tbody></table></div><div class="wave-controls"><label>Leitura registrada em<input id="waveAnchor" type="datetime-local"></label><button id="waveOutcomes" type="button">Ver o que aconteceu depois</button></div><p id="waveOutcomeStatus"></p><div class="wave-scroll"><table class="price-track"><thead><tr><th>Após</th><th>Preço inicial</th><th>Preço posterior</th><th>Variação</th><th>Horário real</th></tr></thead><tbody id="waveOutcomeRows"></tbody></table></div><p class="sub">Histórico exclusivo do TiDB; cobertura e retenção ainda não verificadas. As janelas medem duração; os indicadores usam candles agregados do período correspondente. Nenhuma ordem é executada.</p></details>`;
  const el=id=>document.getElementById(id);let busy=false,epoch=0,lastLive=0;const cache=new Map();
  async function request(url,options={}){const r=await fetch(url,{...options,signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(`Fonte HTTP ${r.status}`);return r.json()}
  async function candles(symbol){
@@ -58,17 +58,43 @@
    return `<tr><td>${r.label}</td><td>${fmt(r.opening,8)}</td><td>${fmt(r.price,8)}</td><td>${fmt(m.change)}${m.change==null?'':'%'}</td><td>${fmt(m.position,1)}%</td><td>${r.samples}</td><td>${complete?'COMPLETA':'INCOMPLETA / LACUNAS'}</td></tr>`;
   }).join('');
  }
+ async function readTidb(symbol){
+  const {variation}=await import('../ep-variation.mjs');
+  const asOf=Date.now();
+  const results=await Promise.allSettled(['5m','15m','1h'].map(async interval=>{
+   const query=WAVE_API+'?symbol='+encodeURIComponent(symbol)+'&interval='+interval+'&limit=500';
+   const first=await request(query);if(!first.ok||!Array.isArray(first.candles))throw Error('Resposta TiDB inválida');
+   let candles=first.candles;
+   if(interval==='1h'&&candles.length===500){
+    const second=await request(query+'&before='+encodeURIComponent(candles[0].candleTime));
+    if(!second.ok||!Array.isArray(second.candles))throw Error('Histórico incompleto');
+    candles=[...second.candles,...candles];
+   }
+   const step={'5m':5,'15m':15,'1h':60}[interval];
+   const rows=candles.map(c=>({candle_time:c.candleTime,close_price:c.close,low_price:c.low,high_price:c.high}));
+   return {interval,values:variation(rows,asOf,step),count:rows.length};
+  }));
+  return results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+ }
+ function renderTidb(data){
+  const labels=['M1','M5','M15','M30','H1','H3','H6','H12','H24','D7','D14','D30'];
+  el('waveHistoryStatus').textContent=data.length?'TiDB • candles fechados • cada janela usa a melhor resolução completa disponível. M1 não disponível; M5 seletivo.':'TiDB indisponível.';
+  el('waveHistoryRows').innerHTML=labels.map(label=>{
+   const source=data.find(d=>d.values[label]),v=source?.values[label];
+   return '<tr><td>'+label+'</td><td colspan="2">'+(v?time(v.asOf):'—')+'</td><td>'+(v?fmt(v.changePct)+'%':'—')+'</td><td>'+(v?fmt(v.aboveLowPct)+'% acima da mínima':'—')+'</td><td>'+(source?source.interval:'—')+'</td><td>'+(v?'COMPLETA':'INDISPONÍVEL / LACUNAS')+'</td></tr>';
+  }).join('');
+ }
  async function sync(){
   if(busy)return;busy=true;const ticket=epoch,symbol=el('waveSymbol').value;el('waveRefresh').disabled=true;
   el('waveStatus').textContent='Atualizando leitura e verificando o gravador...';
   try{
    const livePromise=candles(symbol);
-   const historyPromise=Promise.resolve(null);
+   const historyPromise=readTidb(symbol).then(data=>({data}),error=>({error}));
    try{
     const live=await livePromise;
     if(ticket!==epoch)return;
     renderLive(live);
-    el('waveStatus').textContent=`Leitura atualizada: ${time(lastLive)} • histórico TiDB pendente • interpretação experimental; sem probabilidade validada.`;
+    el('waveStatus').textContent=`Leitura atualizada: ${time(lastLive)} • histórico TiDB em consulta • interpretação experimental; sem probabilidade validada.`;
    }catch(e){
     if(ticket!==epoch)return;
     el('waveStatus').textContent=`LEITURA ATRASADA — ${e.message}. Última leitura: ${time(lastLive)}.`;
@@ -76,7 +102,7 @@
    try{
     const history=await historyPromise;
     if(ticket!==epoch)return;
-    if(history)renderHistory(history);else el('waveHistoryStatus').textContent='Histórico aguardando integração de leitura exclusiva do TiDB.';
+    if(history.error)throw history.error;renderTidb(history.data);
    }catch(e){
     if(ticket!==epoch)return;
     el('waveHistoryStatus').textContent='Histórico indisponível — não confirmado. '+e.message;
@@ -86,7 +112,7 @@
  el('waveOutcomes').addEventListener('click',async()=>{
   const symbol=el('waveSymbol').value,ticket=epoch,date=new Date(el('waveAnchor').value);
   if(!Number.isFinite(date.getTime())){el('waveOutcomeStatus').textContent='Escolha a data e a hora.';return}
-  if(!WAVE_API){el('waveOutcomeStatus').textContent='Consulta histórica aguardando integração TiDB.';return;}
+  el('waveOutcomeStatus').textContent='Cruzamento com sinais ainda não integrado.';return;
   el('waveOutcomes').disabled=true;
   try{const rows=await request(WAVE_API+'?action=outcomes&symbol='+encodeURIComponent(symbol)+'&at='+encodeURIComponent(date.toISOString()));if(ticket!==epoch)return;
    el('waveOutcomeStatus').textContent=rows.length?'Retornos observados. Horizontes futuros ficam pendentes; ausência de amostra fica como lacuna.':'Não há leitura registrada nesse horário.';
