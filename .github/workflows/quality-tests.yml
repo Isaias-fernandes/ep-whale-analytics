@@ -9,6 +9,8 @@ on:
       - 'motor6-mtf*.mjs'
       - 'motor6-mtf.css'
       - 'index.html'
+      - 'btc-contagion*.mjs'
+      - 'btc-contagion.css'
       - 'tests/**'
       - '.github/workflows/quality-tests.yml'
 permissions:
@@ -27,3 +29,6 @@ jobs:
       - run: node --check quality-panel.mjs
 
       - run: node --check motor6-mtf-panel.mjs
+
+      - run: node --check btc-contagion-core.mjs
+      - run: node --check btc-contagion-panel.mjs
