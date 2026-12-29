@@ -20,3 +20,6 @@ body{margin:0;font-family:Arial,sans-serif;background:#07111f;color:#e8eef6}head
 .m7-table{border-collapse:collapse;width:100%;min-width:680px}
 .m7-table th,.m7-table td{padding:8px;border-bottom:1px solid #ffffff18;text-align:left;font-size:12px}
 @media(max-width:600px){.m7-controls{display:grid;grid-template-columns:1fr}.m7-controls label{max-width:none}.m7-grid{grid-template-columns:1fr}}
+
+/* Skip expensive offscreen layout/paint on small screens; data and observers remain active. */
+@media(max-width:650px){@supports(content-visibility:auto){#epQualityPanel article.panel,#motor6WatchSection,#legCycleLabCard,#retestObserverCard,#motor7MinimumCard,#motor8CycleCard,#altcoinMomentumCard{content-visibility:auto;contain-intrinsic-size:auto 500px}}}
