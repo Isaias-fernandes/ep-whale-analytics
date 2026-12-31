@@ -1,0 +1,14 @@
+# Radar de Ignição V2 — proposta UI passiva
+
+Este branch não publica, não consulta Worker/TiDB, não usa Supabase ou armazenamento local e não liga novos coletores. Monta a Central de Interpretação com estado **indisponível** até existir adaptador de leitura autorizado. Não altera os motores oficiais, regras, score, sinais ou ordens. O painel não promete entrega M1: o host deve declarar a sua cadência real (hoje, proposta de integração é host M15).
+
+## Contrato de apresentação proposto (não é endpoint)
+
+* Envelope: `schema: 'EP_IGNITION_DISPLAY_V1'`, `mode: 'SHADOW_ONLY'`, `generatedAt` ISO UTC em milissegundos, `hostCadenceMinutes` inteiro, `rows` (até 100). O backend futuro deve **projetar e autorizar** dados não privados; o componente não autentica uma resposta nem prova sua origem. Não passar segredos ao navegador. Este branch não inclui dados reais, rota ou token.
+* Linha: `symbol`, `source`, `status` (WATCH, PRE_ALERT, NO_ALERT, ABSTAIN), `direction` (null exceto PRE_ALERT com BUY/SELL), `observedAt` ISO UTC imutável, e `candleCloseAt` ISO UTC em milissegundos ou null apenas nos estados inativos. WATCH e PRE_ALERT exigem observação e candle fechado. Não derive observedAt do fechamento; campos desconhecidos não devem ser inventados.
+* `reason` enum do avaliador. Contexto opcional de PRE_ALERT: `quality.classification`, `quality.m5.status`, `quality.m15.status`, `quality.btc`, `quality.eventRisk.status`, `quality.coverage` com chaves flow, vpin, btc, m5, m15, events; `features.exhaustion`, `features.traveledPct`. O componente usa projeção allowlist, não mostra raw, IDs internos ou payloads extras. Exaustão é descritiva, não bloqueio. Sem janela conhecida não garante ausência de evento.
+* WATCH deve ser projetado com symbol/source do host e timestamps do resultado watch, sem direção. NÃO persistir watch como sinal. PRE_ALERT usa event.observedAt/event.candleCloseAt. NO_ALERT/ABSTAIN usam observação real do host; candle desconhecido permanece null. Não inventar timestamps para preencher. Linhas repetidas para o mesmo símbolo ou inconsistentes são descartadas.
+* Cadência, idade de observação e atraso observado − fechamento são coisas distintas. Lote/linha são marcados desatualizados depois de cadência+1 min (tolerância visual, não regra de sinal); sem denominador de ativos esperado o painel declara isso. Todos os horários são Brasília.
+* O integrador futuro, após validação do endpoint somente-leitura e regras de privacidade, importa `renderIgnition(container,envelope)` de `ignition-v2-display.mjs`. A montagem atual chama sem envelope. Não adicione fetch/poll, evento global, histórico local ou navegador com token antes de revisão. Nunca emita sinal por esse adaptador.
+
+Teste sintético: `node --test tests/ignition-v2-display.test.mjs`. Não abrir a página completa no ambiente experimental para testar com endpoints reais; testar o módulo isolado, como faz a suíte.
