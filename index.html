@@ -61,6 +61,16 @@
           <div id="btcRadarCentral" role="status" aria-live="polite">Aguardando candles fechados...</div>
           <p class="btc-radar-note">Observação de alta e baixa; não altera score, decisão, sinais ou motores. <a href="#btcRadarMonitor">Ver todos os ativos e cenários observados</a>.</p>
         </section>
+        <section class="btc-radar" aria-labelledby="ignitionV2Title">
+          <h3 id="ignitionV2Title">RADAR DE IGNIÇÃO V2 — EXPERIMENTAL</h3>
+          <div id="ignitionV2Display" role="status" aria-live="polite">Dados indisponíveis: adaptador de leitura autorizado ainda não conectado.</div>
+          <p class="btc-radar-note">Pré-alerta não é previsão. Sem alterações dos cinco motores ou operações.</p>
+        </section>
+        <style>.ignition-display-scroll{overflow-x:auto}.ignition-display-scroll table{min-width:760px;width:100%}.ignition-display-scroll caption{caption-side:top;text-align:left}.ignition-display-scroll td{vertical-align:top;white-space:normal}</style>
+        <script type="module">
+          import {renderIgnition} from './ignition-v2-display.mjs?v=experimental-20261231';
+          renderIgnition(document.getElementById('ignitionV2Display'));
+        </script>
         <section id="epWaveCard" class="cycle-reading-panel" aria-labelledby="cycleReadingTitle">
           <div class="cycle-reading-heading">
             <div>
