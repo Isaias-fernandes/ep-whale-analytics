@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SCHEMA,normalizeDisplay,renderIgnition} from '../ignition-v2-display.mjs';
+const now=Date.parse('2026-01-01T12:15:40.000Z');
+const row={symbol:'ZECUSDT',source:'BINANCE',status:'PRE_ALERT',direction:'BUY',reason:'BREAKOUT_VOLUME',observedAt:'2026-01-01T12:15:35.000Z',candleCloseAt:'2026-01-01T12:15:00.000Z',
+ quality:{classification:'MIXED',coverage:{flow:'AVAILABLE',btc:'AVAILABLE',m5:'AVAILABLE',m15:'AVAILABLE',events:'AVAILABLE'},btc:'RANGE',m5:{status:'ALIGNED'},m15:{status:'MIXED'},eventRisk:{status:'NO_KNOWN_ACTIVE_WINDOW'}},features:{exhaustion:'WATCH',traveledPct:1.2}};
+const envelope=(rows=[row])=>({schema:SCHEMA,mode:'SHADOW_ONLY',generatedAt:'2026-01-01T12:15:39.000Z',hostCadenceMinutes:15,rows});
+test('missing adapter fails closed without a request',()=>assert.equal(normalizeDisplay(null,now).available,false));
+test('M1 reference is separate from cadence, delay and elapsed',()=>{const m=normalizeDisplay(envelope(),now),r=m.rows[0];assert.equal(m.hostCadenceMinutes,15);assert.equal(r.delayMs,35000);assert.equal(r.elapsedMs,5000);assert.equal(r.stale,false);assert.equal(r.coverageCompleteness,'PARTIAL');assert.equal(r.coverage.vpin,'UNKNOWN');});
+test('stale observation and envelope cannot look current',()=>{const m=normalizeDisplay(envelope(),now+17*60000);assert.equal(m.stale,true);assert.equal(m.rows[0].stale,true)});
+test('WATCH is non-directional; malformed future times, source, duplicate and wrong direction rejected',()=>{const m=normalizeDisplay(envelope([{...row,status:'WATCH',direction:null},{...row},{...row,symbol:'BTCUSDT',status:'WATCH'},{...row,symbol:'ETHUSDT',candleCloseAt:'2026-01-01T12:16:00.000Z'}, {...row,symbol:'<script>'},{...row,symbol:'AAVEUSDT',source:'Bearer bad'}]),now);assert.equal(m.rows.length,1);assert.equal(m.rows[0].direction,null);assert.equal(m.rejected,5)});
+test('reject unsupported envelope and future generated time',()=>{assert.equal(normalizeDisplay({...envelope(),hostCadenceMinutes:0},now).available,false);assert.equal(normalizeDisplay({...envelope(),generatedAt:'2026-01-01T12:16:00.000Z'},now).available,false)});
+test('only allowlisted data reaches UI projection; no secrets copied',()=>{const m=normalizeDisplay(envelope([{...row,token:'secret',quality:{...row.quality,eventRisk:{status:'invalid',secret:'secret'}}}]),now);assert.equal(m.rows[0].eventRisk,'UNKNOWN');assert.equal(JSON.stringify(m).includes('secret'),false)});
+function fake(){const d={createElement(tag){return {tag,children:[],textContent:'',ownerDocument:d,append(...v){this.children.push(...v)},replaceChildren(){this.children=[]}}}};return d.createElement('div')}
+const flatten=e=>[e.textContent,...e.children.flatMap(flatten)].join(' ');
+test('read-only rendering displays lack of connection, stale and real cadence, not signal certainty',()=>{const root=fake();renderIgnition(root);assert.match(flatten(root),/adaptador.*não conectado/);renderIgnition(root,envelope(),now+17*60000);let txt=flatten(root);assert.match(txt,/DESATUALIZADO/);assert.match(txt,/Cadência do coletor informada: 15 min/);assert.match(txt,/Referência M1 não significa entrega M1/);assert.match(txt,/cobertura não garantida/);assert.match(txt,/não altera motores/);});
